@@ -1,35 +1,35 @@
+const CACHE_NAME='daniyal-pos-v4';
+const CORE_FILES=['./','./index.html','./manifest.webmanifest'];
 
-const C='daniyal-pos-v2';
+self.addEventListener('install',event=>event.waitUntil((async()=>{
+ const cache=await caches.open(CACHE_NAME);
+ await Promise.all(CORE_FILES.map(async file=>{
+  try{await cache.add(file)}catch(error){}
+ }));
+ await self.skipWaiting();
+})()));
 
-self.addEventListener('install',e=>{
-  self.skipWaiting();
-  e.waitUntil(
-    caches.open(C).then(c=>c.addAll([
-      './',
-      './index.html',
-      './manifest.webmanifest',
-      './icon.png',
-      './icon512.png'
-    ]))
-  );
-});
+self.addEventListener('activate',event=>event.waitUntil((async()=>{
+ const keys=await caches.keys();
+ await Promise.all(keys.filter(key=>
+  key.startsWith('daniyal-pos-')&&key!==CACHE_NAME
+ ).map(key=>caches.delete(key)));
+ await self.clients.claim();
+})()));
 
-self.addEventListener('activate',e=>{
-  e.waitUntil(
-    caches.keys().then(keys=>
-      Promise.all(keys.filter(k=>k!==C).map(k=>caches.delete(k)))
-    ).then(()=>self.clients.claim())
-  );
-});
-
-self.addEventListener('fetch',e=>{
-  if(e.request.method==='GET'){
-    e.respondWith(fetch(e.request).then(r=>{
-      if(r.ok){
-        const copy=r.clone();
-        caches.open(C).then(c=>c.put(e.request,copy));
-      }
-      return r;
-    }).catch(()=>caches.match(e.request)));
+self.addEventListener('fetch',event=>{
+ if(event.request.method!=='GET')return;
+ const url=new URL(event.request.url);
+ if(url.origin!==self.location.origin)return;
+ event.respondWith((async()=>{
+  const cache=await caches.open(CACHE_NAME);
+  try{
+   const response=await fetch(event.request);
+   if(response&&response.ok)cache.put(event.request,response.clone());
+   return response;
+  }catch(error){
+   return (await cache.match(event.request))||
+   (await cache.match('./index.html'))||Response.error();
   }
+ })());
 });
