@@ -35,16 +35,16 @@ label{display:block}h2{font-size:20px;margin:0 0 12px}.stats{display:grid;grid-t
 <button data-page="buy">🚚 خریداری</button><button data-page="credit">📒 گاہک ادھار</button>
 <button data-page="supplier">🏭 سپلائر کھاتہ</button><button data-page="expense">💸 دکان خرچہ</button>
 <button data-page="personal">👤 ذاتی خرچے</button><button data-page="committee">💰 کمیٹی / بچت</button>
-<button data-page="report">📊 مکمل رپورٹ</button><button data-page="backup">💾 بیک اپ</button>
+<button data-page="report">📊 مکمل رپورٹ</button><button data-page="history">🗓️ تاریخ وار ریکارڈ</button><button data-page="backup">💾 بیک اپ</button>
 </nav>
 <p id="msg" role="status"></p><section id="page" hidden></section>
 </main>
 <script>
 const $=id=>document.getElementById(id),key='daniyal-pos-v1';
-const blank=()=>({items:[],sales:[],expenses:[],credits:[],buys:[],suppliers:[],supplierLedger:[],personalExpenses:[],committees:[]});
+const blank=()=>({items:[],sales:[],expenses:[],credits:[],buys:[],suppliers:[],supplierLedger:[],personalExpenses:[],committees:[],archivedCustomers:[]});
 let db=blank();
 try{let saved=JSON.parse(localStorage.getItem(key));if(saved&&typeof saved==='object')db={...blank(),...saved}}catch(e){}
-['items','sales','expenses','credits','buys','suppliers','supplierLedger','personalExpenses','committees'].forEach(k=>{if(!Array.isArray(db[k]))db[k]=[]});
+['items','sales','expenses','credits','buys','suppliers','supplierLedger','personalExpenses','committees','archivedCustomers'].forEach(k=>{if(!Array.isArray(db[k]))db[k]=[]});
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=n=>Number(n||0).toLocaleString('en-PK',{maximumFractionDigits:2});
 const day=()=>{let d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -64,7 +64,7 @@ function form(body,btn='محفوظ کریں'){return `<form id="f">${body}<butto
 function list(arr,fn){return arr.length?arr.slice().reverse().map(x=>`<div class="line">${fn(x)}</div>`).join(''):'<p class="muted">ابھی کوئی ریکارڈ نہیں</p>'}
 function opts(){return '<option value="">سامان منتخب کریں</option>'+db.items.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} ${esc(x.variant)} (باقی ${x.qty})</option>`).join('')}
 function selectItem(){return `<label>سامان<select name="item" required>${opts()}</select></label>`}
-function supplierOpts(){return '<option value="">سپلائر منتخب کریں (اختیاری)</option>'+db.suppliers.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}
+function supplierOpts(){return '<option value="">سپلائر منتخب کریں (اختیاری)</option>'+db.suppliers.filter(x=>!x.archived).map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')}
 function supplierBalance(sid){return sum(db.supplierLedger.filter(x=>x.supplierId===sid),x=>x.amount)}
 function customerBalance(name){return sum(db.credits.filter(x=>x.name===name),x=>x.amount)}
 function page(p){
@@ -91,14 +91,15 @@ function page(p){
  '<p class="note">سپلائر سے ادھار خریداری کرنے پر اس کا بقایا خود سپلائر کھاتے میں جمع ہوگا۔</p>'+
  '<h2 class="sub">خریداری ریکارڈ</h2>'+list(db.buys,x=>`${esc(x.name)} × ${x.qty} · ${money(x.total)} روپے · ${esc(x.time||'')}`);
  break;
- case 'credit':
+ case 'credit':{
+ const names=[...new Set(db.credits.map(x=>x.name).filter(Boolean))].filter(n=>!db.archivedCustomers.includes(n));
  h='<h2>گاہک کا ادھار</h2>'+form(field('کسٹمر کا نام','name')+field('وصول شدہ رقم','amount','number','min="0.01" step="0.01"'),'وصولی درج کریں')+
- '<h2 class="sub">کسٹمر کے بقایا کھاتے</h2>'+Object.entries(db.credits.reduce((a,x)=>(a[x.name]=(a[x.name]||0)+Number(x.amount),a),{})).filter(x=>x[1]>0).map(([n,v])=>`<div class="line">${esc(n)}: ${money(v)} روپے</div>`).join('')+
+ '<h2 class="sub">کسٹمر کے کھاتے</h2>'+ (names.length?names.map(n=>{let v=customerBalance(n),zero=Math.abs(v)<0.005;return `<div class="line"><b>${esc(n)}</b><br>بقایا: ${money(v)} روپے ${zero?'<br><button type="button" class="danger small" data-archive-customer="'+esc(n)+'">زیرو بیلنس کھاتہ ڈیلیٹ کریں</button>':''}</div>`}).join(''):'<p class="muted">کوئی فعال کھاتہ نہیں</p>')+
  '<h2 class="sub">حالیہ اندراجات</h2>'+list(db.credits,x=>`${esc(x.name)} · ${x.amount>0?'ادھار':'وصولی'} ${money(Math.abs(x.amount))} روپے · ${esc(x.time||'')}`);
- break;
+ break}
  case 'supplier':
  h='<h2>سپلائر کا کھاتہ</h2>'+form(field('سپلائر کا نام','name')+field('فون نمبر (اختیاری)','phone','tel','') ,'سپلائر شامل کریں')+
- '<h2 class="sub">سپلائرز</h2>'+list(db.suppliers,x=>`${esc(x.name)} ${x.phone?'· '+esc(x.phone):''}<br>بقایا: ${money(supplierBalance(x.id))} روپے`)+
+ '<h2 class="sub">فعال سپلائرز</h2>'+list(db.suppliers.filter(x=>!x.archived),x=>`${esc(x.name)} ${x.phone?'· '+esc(x.phone):''}<br>بقایا: ${money(supplierBalance(x.id))} روپے ${Math.abs(supplierBalance(x.id))<0.005?'<br><button type="button" class="danger small" data-archive-supplier="'+esc(x.id)+'">زیرو بیلنس کھاتہ ڈیلیٹ کریں</button>':''}`)+
  '<h2 class="sub">سپلائر کو ادائیگی</h2>'+form(`<label>سپلائر<select name="supplierId" required>${supplierOpts()}</select></label>`+field('ادا کی گئی رقم','amount','number','min="0.01" step="0.01"'),'ادائیگی درج کریں')+
  '<h2 class="sub">کھاتے کی تفصیل</h2>'+list(db.supplierLedger,x=>`${esc(db.suppliers.find(s=>s.id===x.supplierId)?.name||'نامعلوم سپلائر')} · ${x.amount>0?'ادھار خریداری':'ادائیگی'} ${money(Math.abs(x.amount))} روپے · ${esc(x.time||'')}`);
  break;
@@ -137,6 +138,18 @@ function page(p){
  <h2 class="sub">ماہ وار فروخت</h2>`;
  let m={};db.sales.forEach(x=>m[x.month]=(m[x.month]||0)+Number(x.total));h+=Object.entries(m).sort((a,b)=>b[0].localeCompare(a[0])).map(([k,v])=>`<div class="line">${esc(k)}: ${money(v)} روپے</div>`).join('')||'<p class="muted">ابھی ماہانہ فروخت موجود نہیں</p>';
  break}
+ case 'history':{
+ h=`<h2>🗓️ تاریخ وار مکمل ریکارڈ</h2>
+ <p class="muted">کسی بھی دن، مہینے یا سال کا ریکارڈ تاریخ منتخب کرکے دیکھیں۔</p>
+ <label>شروع کی تاریخ<input id="histFrom" type="date"></label>
+ <label>آخری تاریخ<input id="histTo" type="date"></label>
+ <label>مہینہ منتخب کریں<input id="histMonth" type="month"></label>
+ <label>سال منتخب کریں<input id="histYear" type="number" min="2000" max="2100" placeholder="مثلاً 2026"></label>
+ <label>کسٹمر / سپلائر / سامان کا نام<input id="histQuery" type="search" placeholder="نام لکھ کر تلاش کریں"></label>
+ <label>ریکارڈ کی قسم<select id="histType"><option value="all">تمام ریکارڈ</option><option value="sale">سیل</option><option value="credit">کسٹمر ادھار / وصولی</option><option value="buy">سپلائر سے خریداری</option><option value="supplier">سپلائر ادائیگی / کھاتہ</option><option value="expense">دکان کے اخراجات</option><option value="personal">ذاتی اخراجات</option><option value="committee">کمیٹی / بچت</option></select></label>
+ <button type="button" id="histSearch">ریکارڈ تلاش کریں</button>
+ <div id="historyResults" class="sub"></div>`;
+ break}
  case 'backup':
  h='<h2>ڈیٹا بیک اپ</h2><p>بیک اپ فائل محفوظ رکھیں۔ بحالی موجودہ ڈیٹا کو بدل دے گی۔</p><button id="export">بیک اپ ڈاؤن لوڈ</button><p><label>بیک اپ بحال کریں<input type="file" id="restore" accept=".json,application/json"></label></p>';
  break;
@@ -144,10 +157,38 @@ function page(p){
  $('page').hidden=false;$('page').innerHTML=h;$('msg').textContent='';
  let forms=$('page').querySelectorAll('form');forms.forEach((f,i)=>f.onsubmit=e=>submit(e,i));
  let sel=$('page').querySelector('select[name="item"]');if(sel&&p==='sale')sel.onchange=()=>{let x=db.items.find(i=>i.id===sel.value);if(x)$('page').querySelector('input[name="price"]').value=x.price};
+ if(p==='history'){
+ const renderHistory=()=>{
+  const from=$('histFrom').value,to=$('histTo').value,monthFilter=$('histMonth').value,yearFilter=$('histYear').value.trim(),query=$('histQuery').value.trim().toLocaleLowerCase(),type=$('histType').value;
+  let rows=[];
+  const add=(arr,kind,label,fn)=>arr.forEach(x=>rows.push({day:x.day||'',time:x.time||'',kind,label,amount:fn(x),detail:x}));
+  if(type==='all'||type==='sale')add(db.sales,'sale','سیل',x=>x.total);
+  if(type==='all'||type==='credit')add(db.credits,'credit','کسٹمر ادھار / وصولی',x=>x.amount);
+  if(type==='all'||type==='buy')add(db.buys,'buy','سپلائر سے خریداری',x=>x.total);
+  if(type==='all'||type==='supplier')add(db.supplierLedger,'supplier','سپلائر کھاتہ',x=>x.amount);
+  if(type==='all'||type==='expense')add(db.expenses,'expense','دکان خرچہ',x=>x.amount);
+  if(type==='all'||type==='personal')add(db.personalExpenses,'personal','ذاتی خرچہ',x=>x.amount);
+  if(type==='all'||type==='committee')add(db.committees,'committee','کمیٹی / بچت',x=>x.amount);
+  rows=rows.filter(r=>{const x=r.detail;const searchable=[x.name,x.customer,db.suppliers.find(s=>s.id===x.supplierId)?.name,r.label].filter(Boolean).join(' ').toLocaleLowerCase();return (!from||r.day>=from)&&(!to||r.day<=to)&&(!monthFilter||r.day.startsWith(monthFilter))&&(!yearFilter||r.day.startsWith(yearFilter+'-'))&&(!query||searchable.includes(query));}).sort((a,b)=>(b.day+' '+b.time).localeCompare(a.day+' '+a.time));
+  $('historyResults').innerHTML=rows.length?`<p><b>کل اندراجات: ${rows.length}</b></p>`+rows.map(r=>{
+   const x=r.detail;let who='';
+   if(r.kind==='sale')who=`${esc(x.name||'')} ${x.customer?'· کسٹمر: '+esc(x.customer):''} × ${x.qty||''}`;
+   else if(r.kind==='credit')who=esc(x.name||'کسٹمر')+' · '+(Number(x.amount)>0?'ادھار درج':'رقم وصول') ;
+   else if(r.kind==='buy')who=`${esc(x.name||'سامان')} × ${x.qty||''} · سپلائر: ${esc(db.suppliers.find(s=>s.id===x.supplierId)?.name||'نام درج نہیں')}`;
+   else if(r.kind==='supplier')who=esc(db.suppliers.find(s=>s.id===x.supplierId)?.name||'سپلائر')+' · '+(Number(x.amount)>0?'ادھار خریداری':'ادائیگی');
+   else who=esc(x.name||r.label);
+   let amt=(r.kind==='credit'||r.kind==='supplier')?`${Number(r.amount)>=0?'':'−'}${money(Math.abs(r.amount))}`:money(r.amount);
+   return `<div class="line"><b>${esc(r.label)}</b><br>${esc(r.day||'تاریخ دستیاب نہیں')} · ${esc(r.time||'وقت دستیاب نہیں')}<br>${who}<br><b>${amt} روپے</b></div>`;
+  }).join(''):'<p class="muted">اس تاریخ یا انتخاب میں کوئی ریکارڈ نہیں ملا۔</p>';
+ };
+ $('histSearch').onclick=renderHistory;['histFrom','histTo','histMonth','histYear','histQuery','histType'].forEach(id=>$ (id).addEventListener('change',renderHistory));$('histQuery').addEventListener('input',renderHistory);renderHistory();
+ }
  if(p==='backup'){
  $('export').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));let a=document.createElement('a');a.href=u;a.download='daniyal-pos-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};
- $('restore').onchange=async e=>{try{let file=e.target.files[0];if(!file)return;let d=JSON.parse(await file.text());if(!['items','sales','expenses','credits','buys'].every(k=>Array.isArray(d[k])))throw Error();db={...blank(),...d};['suppliers','supplierLedger','personalExpenses','committees'].forEach(k=>{if(!Array.isArray(db[k]))db[k]=[]});if(confirm('موجودہ ڈیٹا تبدیل کریں؟')){save();page('backup');$('msg').textContent='بیک اپ بحال ہوگیا'}}catch(e){alert('غلط بیک اپ فائل')}};
+ $('restore').onchange=async e=>{try{let file=e.target.files[0];if(!file)return;let d=JSON.parse(await file.text());if(!['items','sales','expenses','credits','buys'].every(k=>Array.isArray(d[k])))throw Error();db={...blank(),...d};['suppliers','supplierLedger','personalExpenses','committees','archivedCustomers'].forEach(k=>{if(!Array.isArray(db[k]))db[k]=[]});if(confirm('موجودہ ڈیٹا تبدیل کریں؟')){save();page('backup');$('msg').textContent='بیک اپ بحال ہوگیا'}}catch(e){alert('غلط بیک اپ فائل')}};
  }
+ $('page').querySelectorAll('[data-archive-customer]').forEach(b=>b.onclick=()=>{const name=b.getAttribute('data-archive-customer');if(Math.abs(customerBalance(name))>=0.005){alert('اس کسٹمر کا بقایا ابھی صفر نہیں ہے۔');return}if(confirm(`"${name}" کا فعال کھاتہ ہٹا دیں؟ پرانی خرید و فروخت اور وصولیوں کی تاریخ محفوظ رہے گی۔`)){if(!db.archivedCustomers.includes(name))db.archivedCustomers.push(name);save();page('credit');$('msg').textContent='کھاتہ فعال فہرست سے ہٹا دیا گیا؛ پرانا ریکارڈ محفوظ ہے۔'}});
+ $('page').querySelectorAll('[data-archive-supplier]').forEach(b=>b.onclick=()=>{const sid=b.getAttribute('data-archive-supplier'),sp=db.suppliers.find(x=>x.id===sid);if(!sp)return;if(Math.abs(supplierBalance(sid))>=0.005){alert('اس سپلائر کا بقایا ابھی صفر نہیں ہے۔');return}if(confirm(`"${sp.name}" کا فعال کھاتہ ہٹا دیں؟ پرانی خریداری اور ادائیگیوں کی تاریخ محفوظ رہے گی۔`)){sp.archived=true;save();page('supplier');$('msg').textContent='سپلائر فعال فہرست سے ہٹا دیا گیا؛ پرانا ریکارڈ محفوظ ہے۔'}});
 }
 function submit(e,index){
  e.preventDefault();let f=Object.fromEntries(new FormData(e.target)),q=Number(f.qty),n=Number(f.amount);
@@ -164,7 +205,7 @@ function submit(e,index){
  let price=Number(f.price),total=q*price;if(price<0)return;
  if(f.mode==='credit'&&(!f.customer.trim()||f.customer.trim()==='-')){$('msg').textContent='کسٹمر کا نام لکھیں';return}
  x.qty-=q;db.sales.push({...t,name:x.name,qty:q,total,profit:q*(price-x.cost),mode:f.mode,customer:f.mode==='credit'?f.customer.trim():''});
- if(f.mode==='credit')db.credits.push({...t,name:f.customer.trim(),amount:total});
+ if(f.mode==='credit'){db.archivedCustomers=db.archivedCustomers.filter(n=>n!==f.customer.trim());db.credits.push({...t,name:f.customer.trim(),amount:total})}
  }else if(current==='credit'){
  let name=f.name.trim(),balance=customerBalance(name);if(!name||n<=0||n>balance){$('msg').textContent='رقم بقایا سے زیادہ ہے یا کسٹمر کا نام مختلف ہے';return}
  db.credits.push({...t,name,amount:-n});
