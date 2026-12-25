@@ -92,7 +92,7 @@ function page(p){
  h='<h2>نئی خریداری / اسٹاک میں اضافہ</h2>'+form(selectItem()+field('نئی تعداد','qty','number','min="1" step="1"')+
  field('خرید قیمت فی عدد','cost','number','min="0" step="0.01"')+
  `<label>سپلائر<select name="supplierId">${supplierOpts()}</select></label>`+
- '<label>ادائیگی<select name="payMode"><option value="cash">نقد ادا کیا</option><option value="credit">سپلائر سے ادھار</option></select></label>','خریداری محفوظ کریں')+
+ '<label>ادائیگی<select name="payMode"><option value="cash">نقد ادا کیا</option><option value="credit">سپلائر سے ادھار / جزوی ادائیگی</option></select></label>'+'<label>اسی وقت ادا کی گئی رقم (ادھار خریداری میں، ورنہ 0)<input name="paidNow" type="number" min="0" step="0.01" value="0" required></label>','خریداری محفوظ کریں')+
  '<p class="note">سپلائر سے ادھار خریداری کرنے پر اس کا بقایا خود سپلائر کھاتے میں جمع ہوگا۔</p>'+
  '<h2 class="sub">خریداری ریکارڈ</h2>'+list(db.buys,x=>`${esc(x.name)} × ${x.qty} · ${money(x.total)} روپے · ${esc(x.time||'')}`);
  break;
@@ -106,8 +106,9 @@ function page(p){
  case 'supplier':
  h='<h2>سپلائر کا کھاتہ</h2>'+form(field('سپلائر کا نام','name')+'<label>فون نمبر (اختیاری)<input name="phone" type="tel"></label><label>پرانا بقایا (اگر ہو)<input name="opening" type="number" min="0" step="0.01" value="0"></label>' ,'سپلائر شامل کریں')+
  '<h2 class="sub">فعال سپلائرز</h2>'+list(db.suppliers.filter(x=>!x.archived),x=>`${esc(x.name)} ${x.phone?'· '+esc(x.phone):''}<br>کل ادھار: ${money(sum(db.supplierLedger.filter(z=>z.supplierId===x.id&&z.amount>0),z=>z.amount))} | کل ادائیگی: ${money(-sum(db.supplierLedger.filter(z=>z.supplierId===x.id&&z.amount<0),z=>z.amount))}<br>بقایا: ${money(supplierBalance(x.id))} روپے ${Math.abs(supplierBalance(x.id))<0.005?'<br><button type="button" class="danger small" data-archive-supplier="'+esc(x.id)+'">زیرو بیلنس کھاتہ ڈیلیٹ کریں</button>':''}`)+
- '<h2 class="sub">پرانا بقایا درج کریں</h2>'+form(`<label>سپلائر<select name="supplierId" required>${supplierOpts()}</select></label>`+field('پہلے سے واجب الادا رقم (صرف ایک بار)','amount','number','min="0.01" step="0.01"')+'<input type="hidden" name="openingEntry" value="1">','پرانا بقایا محفوظ کریں')+
+ '<p class="note">نیا بل اور پہلی ادائیگی خریداری میں درج کریں۔ یہاں صرف پہلے سے موجود بقایا درج کریں۔ بعد کی ادائیگی نیچے درج کریں۔</p><h2 class="sub">پرانا بقایا درج کریں</h2>'+form(`<label>سپلائر<select name="supplierId" required>${supplierOpts()}</select></label>`+field('پہلے سے واجب الادا رقم (صرف ایک بار)','amount','number','min="0.01" step="0.01"')+'<input type="hidden" name="openingEntry" value="1">','پرانا بقایا محفوظ کریں')+
  '<h2 class="sub">سپلائر کو ادائیگی</h2>'+form(`<label>سپلائر<select name="supplierId" required>${supplierOpts()}</select></label>`+field('ادا کی گئی رقم','amount','number','min="0.01" step="0.01"'),'ادائیگی درج کریں')+
+ '<h2 class="sub">بل کھاتے میں درج کریں (اسٹاک پہلے شامل ہو چکا ہو)</h2>'+form(`<label>سپلائر<select name="supplierId" required>${supplierOpts()}</select></label>`+field('کل بل','amount','number','min="0.01" step="0.01"')+field('اسی وقت ادا کی گئی رقم','paidNow','number','min="0" step="0.01" value="0"')+'<input type="hidden" name="billEntry" value="1">','بل اور ادائیگی محفوظ کریں')+
  '<h2 class="sub">کھاتے کی تفصیل</h2>'+list(db.supplierLedger,x=>`${esc(db.suppliers.find(s=>s.id===x.supplierId)?.name||'نامعلوم سپلائر')} · ${x.type==='opening'?'پرانا بقایا':x.amount>0?'ادھار خریداری':'ادائیگی'} ${money(Math.abs(x.amount))} روپے · ${esc(x.time||'')}`);
  break;
  case 'expense':
@@ -211,9 +212,13 @@ function submit(e,index){
  else {if(!f.name.trim()||q<0||!Number.isFinite(q))return;
  db.items.push({id:id(),name:f.name.trim(),variant:f.variant||'-',cat:f.cat,qty:q,cost:Number(f.cost),price:Number(f.price)});}
  }else if(current==='buy'){
- if(!x||q<=0)return;if(f.payMode==='credit'&&!f.supplierId){$('msg').textContent='ادھار خریداری کے لیے سپلائر منتخب کریں';return}let cost=Number(f.cost),total=q*cost;x.cost=(x.qty*x.cost+total)/(x.qty+q);x.qty+=q;
- db.buys.push({...t,name:x.name,qty:q,total,supplierId:f.supplierId||'',mode:f.payMode});
- if(f.supplierId&&f.payMode==='credit')db.supplierLedger.push({...t,supplierId:f.supplierId,amount:total,type:'buy'});
+ if(!x||q<=0)return;let cost=Number(f.cost),total=Math.round(q*cost*100)/100,paid=Number(f.paidNow||0);
+ if(f.payMode==='credit'&&!f.supplierId){$('msg').textContent='ادھار خریداری کے لیے سپلائر منتخب کریں';return}
+ if(!Number.isFinite(paid)||paid<0||paid>total){$('msg').textContent='ادا کی گئی رقم بل سے زیادہ نہیں ہو سکتی';return}
+ if(f.payMode==='cash'&&paid!==0){$('msg').textContent='نقد خریداری میں جزوی ادائیگی کا خانہ صفر رکھیں';return}
+ x.cost=(x.qty*x.cost+total)/(x.qty+q);x.qty+=q;
+ db.buys.push({...t,name:x.name,qty:q,total,supplierId:f.supplierId||'',mode:f.payMode,paidNow:f.payMode==='cash'?total:paid});
+ if(f.supplierId&&f.payMode==='credit'){db.supplierLedger.push({...t,supplierId:f.supplierId,amount:total,type:'buy'});if(paid>0)db.supplierLedger.push({...t,supplierId:f.supplierId,amount:-paid,type:'payment'});}
  }else if(current==='sale'){
  if(!x||q<=0||q>x.qty){$('msg').textContent='اسٹاک ناکافی ہے';return}
  let price=Number(f.price),total=q*price;if(price<0)return;
@@ -226,7 +231,8 @@ function submit(e,index){
  }else if(current==='supplier'){
  if(index===0){let name=f.name.trim();if(!name)return;let sid=id();db.suppliers.push({id:sid,name,phone:f.phone||''});if(Number(f.opening)>0)db.supplierLedger.push({...t,supplierId:sid,amount:Number(f.opening),type:'opening'})}
  else if(f.openingEntry){let s=db.suppliers.find(x=>x.id===f.supplierId);if(!s||n<=0)return;if(db.supplierLedger.some(z=>z.supplierId===s.id&&z.type==='opening')){$('msg').textContent='پرانا بقایا پہلے درج ہو چکا ہے';return}db.supplierLedger.push({...t,supplierId:s.id,amount:n,type:'opening'})}
- else {let s=db.suppliers.find(x=>x.id===f.supplierId);if(!s||n<=0||n>supplierBalance(s.id)){$('msg').textContent='ادائیگی بقایا سے زیادہ ہے یا سپلائر منتخب نہیں';return}db.supplierLedger.push({...t,supplierId:s.id,amount:-n,type:'payment'})}
+ else if(f.billEntry){let s=db.suppliers.find(x=>x.id===f.supplierId),paid=Number(f.paidNow);if(!s||n<=0||!Number.isFinite(paid)||paid<0||paid>n){$('msg').textContent='بل اور ادائیگی کی رقم درست لکھیں';return}db.supplierLedger.push({...t,supplierId:s.id,amount:n,type:'bill'});if(paid>0)db.supplierLedger.push({...t,supplierId:s.id,amount:-paid,type:'payment'})}
+ else {let s=db.suppliers.find(x=>x.id===f.supplierId);if(!s||n<=0||n>Math.round(supplierBalance(s.id)*100)/100){$('msg').textContent='ادائیگی بقایا سے زیادہ ہے یا سپلائر منتخب نہیں';return}db.supplierLedger.push({...t,supplierId:s.id,amount:-n,type:'payment'})}
  }else if(current==='expense'){
  if(!f.name.trim()||n<=0)return;db.expenses.push({...t,name:f.name.trim(),category:f.category,amount:n});
  }else if(current==='personal'){
