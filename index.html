@@ -15,8 +15,22 @@ case 'history':h='<h2>تاریخ وار ریکارڈ</h2><label>تاریخ<input
 case 'backup':h='<h2>ڈیٹا بیک اپ</h2><button id="export">بیک اپ ڈاؤن لوڈ</button><label>بیک اپ بحال کریں<input id="restore" type="file" accept=".json"></label>';break;}
 $('page').hidden=false;$('page').innerHTML=h;$('msg').textContent='';let forms=$('page').querySelectorAll('form');forms.forEach((f,i)=>f.onsubmit=e=>submit(e,i));
 if(p==='supplier'){let f=forms[0];let calc=()=>f.elements.remaining.value=money(round(Number(f.elements.total.value)-Number(f.elements.paid.value)));f.oninput=calc}
-if(p==='sale'){let f=forms[0],category=f.elements.cat,items=f.elements.item;const refreshItems=()=>{let chosen=category.value;let matches=db.items.filter(x=>x.cat===chosen&&Number(x.qty)>0);items.innerHTML='<option value="">سامان منتخب کریں</option>'+matches.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} ${esc(x.variant)} (باقی ${x.qty})</option>`).join('');f.elements.price.value='';if(!chosen)items.innerHTML='<option value="">پہلے کیٹیگری منتخب کریں</option>';else if(!matches.length)items.innerHTML='<option value="">اس کیٹیگری میں اسٹاک موجود نہیں</option>'};category.onchange=refreshItems;items.onchange=()=>{let x=db.items.find(i=>i.id===items.value);if(x)f.elements.price.value=x.price};refreshItems()}
-if(p==='stock'){let f=forms[1];f.elements.item.onchange=()=>{let x=db.items.find(i=>i.id===f.elements.item.value);if(x){f.elements.qty.value=x.qty;f.elements.cost.value=x.cost;f.elements.newCat.value=cats.includes(x.cat)?x.cat:''}}}
+if(p==='sale'){
+ let f=forms[0],category=f.querySelector('select[name="cat"]'),items=f.querySelector('select[name="item"]');
+ const refreshItems=()=>{
+  let chosen=String(category.value||'').trim();
+  let matches=db.items.filter(x=>String(x.cat||'').trim()===chosen&&Number(x.qty)>0);
+  items.innerHTML='<option value="">سامان منتخب کریں</option>';
+  if(!chosen){items.innerHTML='<option value="">پہلے کیٹیگری منتخب کریں</option>';f.querySelector('[name="price"]').value='';return}
+  if(!matches.length){items.innerHTML='<option value="">اس کیٹیگری میں اسٹاک موجود نہیں</option>';f.querySelector('[name="price"]').value='';return}
+  matches.forEach(x=>{let opt=document.createElement('option');opt.value=x.id;opt.textContent=`${x.name} ${x.variant||''} (باقی ${x.qty})`;items.appendChild(opt)});
+  f.querySelector('[name="price"]').value='';
+ };
+ category.addEventListener('change',refreshItems);
+ items.addEventListener('change',()=>{let x=db.items.find(i=>i.id===items.value);if(x)f.querySelector('[name="price"]').value=x.price});
+ refreshItems();
+}
+if(p==='stock'){let f=forms[1],stockItem=f.querySelector('select[name="item"]');stockItem.onchange=()=>{let x=db.items.find(i=>i.id===stockItem.value);if(x){f.querySelector('[name="qty"]').value=x.qty;f.querySelector('[name="cost"]').value=x.cost;f.querySelector('[name="newCat"]').value=cats.includes(x.cat)?x.cat:''}}}
 if(p==='backup'){$('export').onclick=()=>{let u=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'})),a=document.createElement('a');a.href=u;a.download='daniyal-pos-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};$('restore').onchange=async e=>{try{let d=JSON.parse(await e.target.files[0].text());if(!['items','sales','expenses','credits','buys'].every(k=>Array.isArray(d[k])))throw Error();if(confirm('موجودہ ڈیٹا تبدیل کریں؟')){db={...blank(),...d};save();page('backup')}}catch(e){alert('غلط بیک اپ')}}}
 if(p==='history'){let render=()=>{let d=$('histDate').value;let rows=[];for(let k of ['sales','buys','credits','supplierLedger','expenses','personalExpenses','committees'])for(let x of db[k])if(!d||x.day===d)rows.push({...x,kind:k});$('hist').innerHTML=list(rows,x=>`${esc(x.kind)} · ${esc(x.name||db.suppliers.find(s=>s.id===x.supplierId)?.name||'')} · ${money(x.total??x.amount)} · ${esc(x.time)}`)};$('histDate').onchange=render;render()}
 $('page').querySelectorAll('[data-archive]').forEach(b=>b.onclick=()=>{let n=b.dataset.archive;if(confirm('کھاتہ فعال فہرست سے ہٹائیں؟')){db.archivedCustomers.push(n);save();page(p)}});
